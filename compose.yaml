@@ -1,0 +1,111 @@
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    ports:
+      - "${DB_PORT}:5432"
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: ${DB_HEALTHCHECK_INTERVAL:-10s}
+      timeout: ${DB_HEALTHCHECK_TIMEOUT:-5s}
+      retries: ${DB_HEALTHCHECK_RETRIES:-5}
+
+  redis:
+    image: redis:7.4-alpine
+    restart: always
+    ports:
+      - "${REDIS_PORT}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: ${REDIS_HEALTHCHECK_INTERVAL:-10s}
+      timeout: ${REDIS_HEALTHCHECK_TIMEOUT:-5s}
+      retries: ${REDIS_HEALTHCHECK_RETRIES:-3}
+
+  minio:
+    image: minio/minio:latest
+    ports:
+      - "${MINIO_PORT}:9000"
+      - "${MINIO_CONSOLE_PORT}:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+
+  api:
+    build: .
+    # Replace 'main:app' if your FastAPI instance is named differently or in another file
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --reload
+    volumes:
+      - .:/app
+    ports:
+      - "${API_PORT}:8000"
+    environment:
+      - REDIS_HOST=${REDIS_HOST}
+      - SYNC_DB_URL=${SYNC_DB_URL}
+      - ASYNC_DB_URL=${ASYNC_DB_URL}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT}
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: always
+
+  worker:
+    build: .
+    command: python worker.py
+    volumes:
+      - .:/app
+    environment:
+      - REDIS_HOST=${REDIS_HOST}
+      - SYNC_DB_URL=${SYNC_DB_URL}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT}
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+      - API_URL=${API_URL}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: always
+    deploy:
+      replicas: ${WORKER_COUNT}
+
+  reaper:
+    build: .
+    command: python reaper.py
+    volumes:
+      - .:/app
+    environment:
+      - REDIS_HOST=${REDIS_HOST}
+      - SYNC_DB_URL=${SYNC_DB_URL}
+      - API_URL=${API_URL}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+  
+
+volumes:
+  pgdata:
+  redis_data:
+  minio_data:
