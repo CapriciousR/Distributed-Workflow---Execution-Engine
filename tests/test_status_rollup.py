@@ -1,6 +1,6 @@
 import pytest
 
-from task_scheduler import compute_workflow_status
+from app.api.task_scheduler import compute_workflow_status
 
 
 @pytest.mark.parametrize(

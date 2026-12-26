@@ -1,18 +1,18 @@
+import logging
 import sys
-import logging 
 from contextlib import asynccontextmanager
-from typing import List
+from typing import Annotated
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from db.async_db import get_async_db
-from db.models import Workflow, Task
-from schemas import TaskResponse, WorkflowCreate, WorkflowResponse
-from task_scheduler import router as task_scheduler_router
-from task_scheduler import evaluate_and_queue_tasks
 
+from app.api.schemas import TaskResponse, WorkflowCreate, WorkflowResponse
+from app.api.task_scheduler import evaluate_and_queue_tasks
+from app.api.task_scheduler import router as task_scheduler_router
+from app.db.async_db import get_async_db
+from app.db.models import Task, Workflow
 
 # Unbuffered logger for Docker stdout
 logging.basicConfig(
@@ -37,8 +37,8 @@ app.include_router(task_scheduler_router)
 
 @app.post("/workflows", response_model=WorkflowResponse, status_code=status.HTTP_201_CREATED)
 async def create_workflow_from_file(
-    payload: WorkflowCreate, 
-    db: AsyncSession = Depends(get_async_db)
+    payload: WorkflowCreate,
+    db: Annotated[AsyncSession, Depends(get_async_db)],
 ):
     logger.info(f"Received request to create new workflow with {len(payload.tasks)} tasks.")
     
@@ -61,7 +61,7 @@ async def create_workflow_from_file(
 
     try:
         await evaluate_and_queue_tasks(new_workflow.id, db)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.error(f"Workflow {new_workflow.id} created, but initial scheduling failed: {e}")
         # Not raising HTTP exception here because the workflow *was* successfully created.
         # The reaper will pick up these orphans, or the user can manually trigger the schedule endpoint.
@@ -77,9 +77,9 @@ async def create_workflow_from_file(
     return fresh_workflow
 
 
-@app.get("/workflows", response_model=List[WorkflowResponse])
+@app.get("/workflows", response_model=list[WorkflowResponse])
 async def list_workflows(
-    db: AsyncSession = Depends(get_async_db)
+    db: Annotated[AsyncSession, Depends(get_async_db)],
 ):
     stmt = (
         select(Workflow)
@@ -94,7 +94,7 @@ async def list_workflows(
 @app.get("/workflows/{workflow_id}", response_model=WorkflowResponse)
 async def get_workflow(
     workflow_id: int,
-    db: AsyncSession = Depends(get_async_db)
+    db: Annotated[AsyncSession, Depends(get_async_db)],
 ):
     stmt = (
         select(Workflow)
@@ -117,7 +117,7 @@ async def get_workflow(
 async def update_task_status(
     task_id: int,
     new_status: str,
-    db: AsyncSession = Depends(get_async_db)
+    db: Annotated[AsyncSession, Depends(get_async_db)],
 ):
     task = await db.get(Task, task_id)
     

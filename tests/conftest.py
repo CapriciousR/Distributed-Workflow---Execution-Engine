@@ -1,24 +1,25 @@
-from collections import deque
-from contextlib import contextmanager
 import sys
 import time
-from typing import Any, Generator
+from collections import deque
+from collections.abc import Generator
+from contextlib import contextmanager
+from types import TracebackType
+from typing import Any, Self
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from db.async_db import get_async_db
-from db.base import Base
-import db.models  # noqa: F401  (ensures ORM models register with Base.metadata)
-import main
-import reaper
-import task_scheduler
+import app.db.models  # noqa: F401  (ensures ORM models register with Base.metadata)
+from app.api import main, task_scheduler
+from app.db.async_db import get_async_db
+from app.db.base import Base
+from app.workers import reaper
 
 
 @compiles(JSONB, "sqlite")
@@ -55,12 +56,12 @@ class FakeRedis:
                 return (key, queue.pop())
         return None
 
-    def set(self, key: str, value: Any, ex: int | float | None = None) -> bool:
+    def set(self, key: str, value: Any, ex: float | None = None) -> bool:
         expires_at = (time.monotonic() + ex) if ex is not None else None
         self.store[key] = (str(value), expires_at)
         return True
 
-    def expire(self, key: str, time_seconds: int | float) -> bool:
+    def expire(self, key: str, time_seconds: float) -> bool:
         self._purge_if_expired(key)
         entry = self.store.get(key)
         if entry is None:
@@ -101,10 +102,10 @@ class FakeAsyncRedis:
     async def brpop(self, keys: str | list[str] | tuple[str, ...], timeout: int = 0) -> tuple[str, str] | None:
         return self._backend.brpop(keys, timeout=timeout)
 
-    async def set(self, key: str, value: Any, ex: int | float | None = None) -> bool:
+    async def set(self, key: str, value: Any, ex: float | None = None) -> bool:
         return self._backend.set(key, value, ex=ex)
 
-    async def expire(self, key: str, time_seconds: int | float) -> bool:
+    async def expire(self, key: str, time_seconds: float) -> bool:
         return self._backend.expire(key, time_seconds)
 
     async def delete(self, *keys: str) -> int:
@@ -145,15 +146,20 @@ class AsyncSessionAdapter:
     async def close(self) -> None:
         self._session.close()
 
-    async def __aenter__(self) -> "AsyncSessionAdapter":
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         await self.close()
 
 
 class FakeStorageClient:
-    """In-memory replacement for storage.StorageClient."""
+    """In-memory replacement for app.storage.StorageClient."""
 
     def __init__(self) -> None:
         self.objects: dict[str, dict[str, Any]] = {}
@@ -171,11 +177,11 @@ class FakeStorageClient:
 
 
 def import_worker_module():
-    """Import worker.py safely without connecting to MinIO at import time."""
-    if "worker" in sys.modules:
-        return sys.modules["worker"]
-    with patch("storage.StorageClient", return_value=MagicMock()):
-        import worker as worker_module
+    """Import app.workers.worker safely without connecting to MinIO at import time."""
+    if "app.workers.worker" in sys.modules:
+        return sys.modules["app.workers.worker"]
+    with patch("app.storage.StorageClient", return_value=MagicMock()):
+        from app.workers import worker as worker_module
     return worker_module
 
 
@@ -215,9 +221,8 @@ def session_factory(db_engine):
 def sync_db(session_factory):
     @contextmanager
     def _get_sync_db() -> Generator[Session, None, None]:
-        with session_factory() as session:
-            with session.begin():
-                yield session
+        with session_factory() as session, session.begin():
+            yield session
 
     return _get_sync_db
 

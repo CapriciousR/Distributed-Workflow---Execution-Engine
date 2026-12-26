@@ -1,8 +1,9 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
-from contextlib import contextmanager
-from typing import Generator
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
 SYNC_DATABASE_URL = os.getenv("SYNC_DB_URL", "postgresql+psycopg2://dev_user:dev_password@localhost:5432/dev_db")
 
@@ -22,6 +23,5 @@ SyncSessionLocal = sessionmaker(
 # Context manager for synchronous worker functions
 @contextmanager
 def get_sync_db() -> Generator[Session, None, None]:
-    with SyncSessionLocal() as session:
-        with session.begin():
-            yield session
+    with SyncSessionLocal() as session, session.begin():
+        yield session

@@ -1,10 +1,10 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from sqlalchemy import update
 
-from db.models import Task, Workflow
-import reaper
+from app.db.models import Task, Workflow
+from app.workers import reaper
 
 
 def _run_worker_once(worker_module, fake_redis) -> None:
@@ -213,7 +213,7 @@ def test_reaper_zombie_recovery(client, sync_db, fake_redis):
 
 
 def test_reaper_orphan_recovery(client, sync_db, fake_redis):
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     with sync_db() as db:
         wf = Workflow(status="RUNNING")
         stale = Task(task_name="stale", depends_on=[], status="QUEUED")

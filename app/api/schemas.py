@@ -1,13 +1,13 @@
 from collections import deque
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # --- TASK SCHEMAS ---
 
 class TaskCreate(BaseModel):
     task_name: str
-    depends_on: List[str] = Field(default_factory=list)
+    depends_on: list[str] = Field(default_factory=list)
     max_retries: int = Field(default=3, ge=0, description="Maximum number of retries for this task.")
     
 
@@ -16,8 +16,8 @@ class TaskResponse(BaseModel):
     task_name: str
     workflow_id: int
     status: str
-    depends_on: List[str]
-    output_uri: Optional[str] = None
+    depends_on: list[str]
+    output_uri: str | None = None
     updated_at: datetime
     execution_count: int
     max_retries: int
@@ -30,7 +30,7 @@ class TaskResponse(BaseModel):
 # --- WORKFLOW SCHEMAS ---
 
 class WorkflowCreate(BaseModel):
-    tasks: List[TaskCreate] = Field(default_factory=list)
+    tasks: list[TaskCreate] = Field(default_factory=list)
 
     @model_validator(mode='after')
     def validate_dependencies(self) -> 'WorkflowCreate':
@@ -53,8 +53,8 @@ class WorkflowCreate(BaseModel):
                     )
 
         # 3. Check for circular dependencies using Kahn's algorithm
-        in_degree: Dict[str, int] = {task.task_name: 0 for task in self.tasks}
-        dependents: Dict[str, List[str]] = {task.task_name: [] for task in self.tasks}
+        in_degree: dict[str, int] = {task.task_name: 0 for task in self.tasks}
+        dependents: dict[str, list[str]] = {task.task_name: [] for task in self.tasks}
         for task in self.tasks:
             for dep in set(task.depends_on):
                 dependents[dep].append(task.task_name)
@@ -79,6 +79,6 @@ class WorkflowResponse(BaseModel):
     id: int
     status: str
     created_at: datetime
-    tasks: List[TaskResponse] # Automatically serializes the nested child objects
+    tasks: list[TaskResponse] # Automatically serializes the nested child objects
 
     model_config = ConfigDict(from_attributes=True)

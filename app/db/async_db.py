@@ -1,6 +1,7 @@
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from typing import AsyncGenerator
 import os
+from collections.abc import AsyncGenerator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 ASYNC_DATABASE_URL = os.getenv("ASYNC_DB_URL", "postgresql+asyncpg://dev_user:dev_password@localhost:5432/dev_db")
 

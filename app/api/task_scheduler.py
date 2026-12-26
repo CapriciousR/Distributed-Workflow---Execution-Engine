@@ -1,18 +1,21 @@
-from typing import Iterable
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+import os
+from collections.abc import Iterable
+from typing import Annotated
+
 import redis.asyncio as redis
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from db.async_db import get_async_db
-from db.models import Task, Workflow
-import os
-import logging
+
+from app.db.async_db import get_async_db
+from app.db.models import Task, Workflow
 
 # Set up the logger for this module
 logger = logging.getLogger("scheduler")
 
 router = APIRouter(prefix="/workflows", tags=["Execution"])
-redis_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=int(os.getenv("REDIS_PORT", 6379)), decode_responses=True)
+redis_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=int(os.getenv("REDIS_PORT", "6379")), decode_responses=True)
 
 
 def compute_workflow_status(statuses: Iterable[str]) -> str:
@@ -28,7 +31,7 @@ def compute_workflow_status(statuses: Iterable[str]) -> str:
     return "PENDING"
 
 @router.post("/{workflow_id}/schedule", status_code=status.HTTP_202_ACCEPTED)
-async def schedule_workflow(workflow_id: int, db: AsyncSession = Depends(get_async_db)):
+async def schedule_workflow(workflow_id: int, db: Annotated[AsyncSession, Depends(get_async_db)]):
     logger.info(f"Evaluating scheduling for workflow {workflow_id}")
     return await evaluate_and_queue_tasks(workflow_id, db)
 
@@ -88,7 +91,7 @@ async def evaluate_and_queue_tasks(workflow_id: int, db: AsyncSession):
     for task_id in queued_task_ids:
         try:
             await redis_client.rpush("task_queue", task_id)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             # If this hits, your database says QUEUED but Redis is empty. 
             # Your reaper's orphan sweep will have to clean this up later.
             logger.error(f"Workflow {workflow_id}: CRITICAL - Failed to push task {task_id} to Redis: {e}")

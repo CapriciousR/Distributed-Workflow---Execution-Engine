@@ -1,13 +1,15 @@
-import time
-import sys
 import logging
+import os
+import sys
+import time
+from datetime import UTC, datetime, timedelta
+
 import redis
 import requests
-import os
-from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, update
-from db.sync_db import get_sync_db
-from db.models import Task
+
+from app.db.models import Task
+from app.db.sync_db import get_sync_db
 
 logging.basicConfig(
     stream=sys.stdout,
@@ -16,7 +18,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("reaper")
 
-redis_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=int(os.getenv("REDIS_PORT", 6379)), decode_responses=True, health_check_interval=30)
+redis_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=int(os.getenv("REDIS_PORT", "6379")), decode_responses=True, health_check_interval=30)
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 def sweep_zombies(db):
@@ -41,7 +43,7 @@ def sweep_zombies(db):
 
 
 def sweep_orphans(db):
-    cutoff_time = datetime.now(timezone.utc) - timedelta(minutes=5)
+    cutoff_time = datetime.now(UTC) - timedelta(minutes=5)
     
     stmt = (
         update(Task)
@@ -71,14 +73,14 @@ def run_reaper():
             with get_sync_db() as db:
                 workflows_to_trigger.update(sweep_zombies(db))
                 workflows_to_trigger.update(sweep_orphans(db))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep reaper loop alive on transient errors
             logger.error(f"Reaper loop encountered an error: {e}")
 
         for wf_id in workflows_to_trigger:
             try:
                 logger.info(f"Pinging scheduler for recovered workflow {wf_id}")
                 requests.post(f"{API_URL}/workflows/{wf_id}/schedule")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - keep reaper loop alive on scheduler errors
                 logger.error(f"Failed to tick scheduler for workflow {wf_id}: {e}")
             
         time.sleep(30)

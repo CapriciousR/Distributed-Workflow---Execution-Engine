@@ -1,20 +1,18 @@
+import os
+import sys
 from logging.config import fileConfig
+from os.path import abspath, dirname
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
+from sqlalchemy import engine_from_config, pool
 
 from alembic import context
-
-import sys
-import os
-from os.path import abspath, dirname
 
 # 1. Point Python to your project root
 sys.path.insert(0, dirname(dirname(abspath(__file__))))
 
-# 2. Import your Declarative Base and ALL model files
-from db.base import Base
-import db.models  # This registers your tables in memory
+# 2. Import your Declarative Base and ALL model files (registers tables in memory)
+import app.db.models  # noqa: F401
+from app.db.base import Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

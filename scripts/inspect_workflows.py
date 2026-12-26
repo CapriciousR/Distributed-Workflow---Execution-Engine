@@ -1,6 +1,7 @@
-from db.sync_db import get_sync_db
-from db.models import Workflow
 from sqlalchemy.orm import selectinload
+
+from app.db.models import Workflow
+from app.db.sync_db import get_sync_db
 
 with get_sync_db() as db:
     # read all workflows and their associated tasks

@@ -111,6 +111,19 @@ Lists workflows along with their rolled-up statuses and associated tasks:
 curl http://localhost:8000/workflows
 ```
 
+## Project Structure
+
+```text
+app/
+├── api/            # FastAPI app, schemas, and DAG scheduler
+├── db/             # SQLAlchemy base, models, and sync/async sessions
+├── workers/        # Worker queue consumer and Reaper daemon
+└── storage.py      # MinIO / S3 object storage client
+scripts/            # Standalone operational scripts
+alembic/            # Database migrations
+tests/              # Unit and integration test suite
+```
+
 ## Running Tests
 
 The `pytest` suite under `tests/` covers:
@@ -124,4 +137,8 @@ pip install pytest
 pytest
 ```
 
-The standalone `test.py` script also remains available for manually inspecting workflows and their tasks directly in the database.
+The standalone `scripts/inspect_workflows.py` script is also available for manually inspecting workflows and their tasks directly in the database:
+
+```bash
+python -m scripts.inspect_workflows
+```

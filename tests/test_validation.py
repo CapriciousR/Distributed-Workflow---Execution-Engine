@@ -1,7 +1,7 @@
-from pydantic import ValidationError
 import pytest
+from pydantic import ValidationError
 
-from schemas import TaskCreate, WorkflowCreate
+from app.api.schemas import TaskCreate, WorkflowCreate
 
 
 def test_valid_linear_dag():

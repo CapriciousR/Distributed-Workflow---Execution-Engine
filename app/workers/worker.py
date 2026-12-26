@@ -1,17 +1,19 @@
-import time
-import redis
-from redis.exceptions import RedisError, ConnectionError, TimeoutError
-import requests
-import threading
-from db.sync_db import get_sync_db # Import your synchronous session maker here
-from db.models import Task
-from storage import StorageClient
-from sqlalchemy import select
-from botocore.exceptions import ClientError
-import os
-import sys
 import logging
+import os
 import random
+import sys
+import threading
+import time
+
+import redis
+import requests
+from botocore.exceptions import ClientError
+from redis.exceptions import ConnectionError, RedisError, TimeoutError
+from sqlalchemy import select
+
+from app.db.models import Task
+from app.db.sync_db import get_sync_db  # Import your synchronous session maker here
+from app.storage import StorageClient
 
 logging.basicConfig(
     stream=sys.stdout,
@@ -23,7 +25,7 @@ logger = logging.getLogger("worker")
 # Initialize the synchronous Redis client
 redis_client = redis.Redis(
     host=os.getenv('REDIS_HOST', 'localhost'), 
-    port=int(os.getenv('REDIS_PORT', 6379)), 
+    port=int(os.getenv('REDIS_PORT', '6379')), 
     decode_responses=True,
     socket_keepalive=True,  # Forces OS-level TCP keepalives
     retry_on_timeout=True,   # Automatically retries dead connections
@@ -85,7 +87,7 @@ def process_queue():
             logger.warning(f"[Worker] Redis connection lost: {e}. Retrying in 3 seconds...")
             time.sleep(3)
             continue
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep worker loop alive on poll errors
             logger.error(f"[Worker] Unexpected error polling Redis: {e}")
             time.sleep(5)
             continue
