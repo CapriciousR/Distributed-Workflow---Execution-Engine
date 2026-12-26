@@ -41,10 +41,22 @@ services:
     volumes:
       - minio_data:/data
 
+  migrate:
+    build: .
+    command: alembic upgrade head
+    volumes:
+      - .:/app
+    environment:
+      - SYNC_DB_URL=${SYNC_DB_URL}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build: .
     # Replace 'main:app' if your FastAPI instance is named differently or in another file
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4 --reload
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
     volumes:
       - .:/app
     ports:
@@ -59,6 +71,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       minio:

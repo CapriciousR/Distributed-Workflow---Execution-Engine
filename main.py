@@ -1,7 +1,7 @@
 import sys
 import logging 
-import subprocess
 from contextlib import asynccontextmanager
+from typing import List
 
 from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy import select
@@ -24,15 +24,7 @@ logger = logging.getLogger("api_main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # --- Startup: Run migrations before the app accepts traffic ---
-    logger.info("Running database migrations...")
-    try:
-        subprocess.run(["alembic", "upgrade", "head"], check=True)
-        logger.info("Database migrations completed successfully.")
-    except subprocess.CalledProcessError as e:
-        logger.critical(f"Migration failed with exit code {e.returncode}")
-        raise e
-
+    logger.info("Starting API application...")
     yield  # --- App runs and handles requests here ---
 
     # --- Shutdown: Cleanup logic (if any) goes here ---
@@ -78,10 +70,47 @@ async def create_workflow_from_file(
         select(Workflow)
         .options(selectinload(Workflow.tasks))
         .where(Workflow.id == new_workflow.id)
+        .execution_options(populate_existing=True)
     )
     fresh_workflow = (await db.execute(stmt)).scalar_one()
 
     return fresh_workflow
+
+
+@app.get("/workflows", response_model=List[WorkflowResponse])
+async def list_workflows(
+    db: AsyncSession = Depends(get_async_db)
+):
+    stmt = (
+        select(Workflow)
+        .options(selectinload(Workflow.tasks))
+        .order_by(Workflow.id.desc())
+    )
+    workflows = (await db.execute(stmt)).scalars().all()
+
+    return workflows
+
+
+@app.get("/workflows/{workflow_id}", response_model=WorkflowResponse)
+async def get_workflow(
+    workflow_id: int,
+    db: AsyncSession = Depends(get_async_db)
+):
+    stmt = (
+        select(Workflow)
+        .options(selectinload(Workflow.tasks))
+        .where(Workflow.id == workflow_id)
+    )
+    workflow = (await db.execute(stmt)).scalar_one_or_none()
+
+    if not workflow:
+        logger.warning(f"Workflow lookup rejected: Workflow {workflow_id} not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Workflow {workflow_id} not found"
+        )
+
+    return workflow
 
 
 @app.patch("/workflows/{task_id}/update_status", response_model=TaskResponse)

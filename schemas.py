@@ -1,3 +1,4 @@
+from collections import deque
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -33,9 +34,15 @@ class WorkflowCreate(BaseModel):
 
     @model_validator(mode='after')
     def validate_dependencies(self) -> 'WorkflowCreate':
-        # 1. Map all declared task names in this payload
-        available_tasks = {task.task_name for task in self.tasks}
-        
+        # 1. Map all declared task names in this payload and reject duplicates
+        available_tasks = set()
+        for task in self.tasks:
+            if task.task_name in available_tasks:
+                raise ValueError(
+                    f"Duplicate task name '{task.task_name}' found in this workflow."
+                )
+            available_tasks.add(task.task_name)
+
         # 2. Iterate through and check for orphans
         for task in self.tasks:
             for dep in task.depends_on:
@@ -44,6 +51,28 @@ class WorkflowCreate(BaseModel):
                         f"Task '{task.task_name}' depends on '{dep}', "
                         f"but '{dep}' is not defined in this workflow."
                     )
+
+        # 3. Check for circular dependencies using Kahn's algorithm
+        in_degree: Dict[str, int] = {task.task_name: 0 for task in self.tasks}
+        dependents: Dict[str, List[str]] = {task.task_name: [] for task in self.tasks}
+        for task in self.tasks:
+            for dep in set(task.depends_on):
+                dependents[dep].append(task.task_name)
+                in_degree[task.task_name] += 1
+
+        queue = deque(name for name, degree in in_degree.items() if degree == 0)
+        visited = 0
+        while queue:
+            current = queue.popleft()
+            visited += 1
+            for dependent in dependents[current]:
+                in_degree[dependent] -= 1
+                if in_degree[dependent] == 0:
+                    queue.append(dependent)
+
+        if visited != len(self.tasks):
+            raise ValueError("Circular dependency detected in workflow tasks.")
+
         return self
 
 class WorkflowResponse(BaseModel):

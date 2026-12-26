@@ -1,9 +1,10 @@
+from typing import Iterable
 from fastapi import APIRouter, Depends, HTTPException, status
 import redis.asyncio as redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from db.async_db import get_async_db
-from db.models import Task
+from db.models import Task, Workflow
 import os
 import logging
 
@@ -13,6 +14,19 @@ logger = logging.getLogger("scheduler")
 router = APIRouter(prefix="/workflows", tags=["Execution"])
 redis_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=int(os.getenv("REDIS_PORT", 6379)), decode_responses=True)
 
+
+def compute_workflow_status(statuses: Iterable[str]) -> str:
+    """Derive the aggregate workflow status from its task statuses."""
+    status_set = set(statuses)
+    if "QUEUED" in status_set or "RUNNING" in status_set:
+        return "RUNNING"
+    if not ({"PENDING", "QUEUED", "RUNNING"} & status_set):
+        if status_set == {"COMPLETED"}:
+            return "COMPLETED"
+        if "FAILED" in status_set or "SKIPPED" in status_set:
+            return "FAILED"
+    return "PENDING"
+
 @router.post("/{workflow_id}/schedule", status_code=status.HTTP_202_ACCEPTED)
 async def schedule_workflow(workflow_id: int, db: AsyncSession = Depends(get_async_db)):
     logger.info(f"Evaluating scheduling for workflow {workflow_id}")
@@ -20,6 +34,10 @@ async def schedule_workflow(workflow_id: int, db: AsyncSession = Depends(get_asy
 
 
 async def evaluate_and_queue_tasks(workflow_id: int, db: AsyncSession):
+    # Lock the parent workflow row first to prevent deadlocks across concurrent runs.
+    wf_stmt = select(Workflow).where(Workflow.id == workflow_id).with_for_update()
+    workflow = (await db.execute(wf_stmt)).scalar_one_or_none()
+
     stmt = select(Task).where(Task.workflow_id == workflow_id).with_for_update()  
     tasks = (await db.execute(stmt)).scalars().all()
     
@@ -56,6 +74,12 @@ async def evaluate_and_queue_tasks(workflow_id: int, db: AsyncSession):
             queued_tasks.append(task.task_name)
             queued_task_ids.append(task.id)
 
+    new_workflow_status = compute_workflow_status(t.status for t in tasks)
+    if workflow is not None and workflow.status != new_workflow_status:
+        logger.info(f"Workflow {workflow_id}: status updated {workflow.status} -> {new_workflow_status}")
+        workflow.status = new_workflow_status
+        state_changed = True
+
     if state_changed:
         await db.commit()
         logger.info(f"Workflow {workflow_id}: DB state committed. {len(queued_tasks)} queued, {len(skipped_tasks)} skipped.")
@@ -71,6 +95,7 @@ async def evaluate_and_queue_tasks(workflow_id: int, db: AsyncSession):
 
     return {
         "workflow_id": workflow_id,
+        "workflow_status": new_workflow_status,
         "queued_tasks": queued_tasks,
-        "skipped_tasks": skipped_tasks
+        "skipped_tasks": skipped_tasks,
     }

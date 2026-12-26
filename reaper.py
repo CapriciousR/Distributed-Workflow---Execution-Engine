@@ -48,7 +48,7 @@ def sweep_orphans(db):
         .where(Task.status == "QUEUED")  # Only target lost transit tasks
         .where(Task.updated_at < cutoff_time)
         .values(status="PENDING")
-        .returning(Task.id, Task.task_name)
+        .returning(Task.workflow_id, Task.id, Task.task_name)
     )
     
     reclaimed = db.execute(stmt).fetchall()

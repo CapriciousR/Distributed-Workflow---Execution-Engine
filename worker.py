@@ -5,7 +5,6 @@ import requests
 import threading
 from db.sync_db import get_sync_db # Import your synchronous session maker here
 from db.models import Task
-from task_scheduler import schedule_workflow  # Import the scheduling function
 from storage import StorageClient
 from sqlalchemy import select
 from botocore.exceptions import ClientError
@@ -68,7 +67,10 @@ class TaskLease:
         if self._thread:
             self._thread.join(timeout=2)
         # Manually delete the lease since the task is definitively over
-        self.redis.delete(self.lease_key)
+        try:
+            self.redis.delete(self.lease_key)
+        except (ConnectionError, TimeoutError, RedisError) as e:
+            logger.warning(f"[Worker] Failed to delete lease {self.lease_key}: {e}. It will expire via TTL.")
 
 def process_queue():
     logger.info("Worker started. Listening for tasks on 'task_queue'...")
